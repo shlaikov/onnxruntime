@@ -6318,5 +6318,48 @@ TEST(ReductionOpTest, ReduceSumSquare_NoopWithAxesNotProvided_ElementwiseSquare)
   test.ConfigEp(DefaultCpuExecutionProvider()).RunWithConfig();
 }
 
+// Test that CUDA ReduceSum handles zero-sized dimensions with explicit axes.
+// This was previously blocked by an assertion in reduction_ops.cc that rejected
+// reducing along a zero-sized dimension. The fix (removing the assertion) allows
+// the empty-set reduction to produce the identity value (0 for sum).
+#if defined(USE_CUDA)
+TEST(ReductionOpTest, ReduceSum_CudaEmptyTensor_ExplicitAxis) {
+  // Reduce axis 1 of shape {1, 0} → shape {1} with value 0.
+  // Sum over an empty set is the identity element (0).
+  OpTester test("ReduceSum", 13);
+  test.AddAttribute("keepdims", int64_t(0));
+  test.AddInput<float>("data", {1, 0}, {});
+  test.AddInput<int64_t>("axes", {1}, {1});
+  test.AddOutput<float>("reduced", {1}, {0.0f});
+  std::vector<std::unique_ptr<IExecutionProvider>> execution_providers;
+  execution_providers.push_back(DefaultCudaExecutionProvider());
+  test.Run(OpTester::ExpectResult::kExpectSuccess, "", {}, nullptr, &execution_providers);
+}
+
+TEST(ReductionOpTest, ReduceSum_CudaEmptyTensor_ExplicitAxis_KeepDims) {
+  // Reduce axis 1 of shape {1, 0} with keepdims → shape {1, 1} with value 0.
+  OpTester test("ReduceSum", 13);
+  test.AddAttribute("keepdims", int64_t(1));
+  test.AddInput<float>("data", {1, 0}, {});
+  test.AddInput<int64_t>("axes", {1}, {1});
+  test.AddOutput<float>("reduced", {1, 1}, {0.0f});
+  std::vector<std::unique_ptr<IExecutionProvider>> execution_providers;
+  execution_providers.push_back(DefaultCudaExecutionProvider());
+  test.Run(OpTester::ExpectResult::kExpectSuccess, "", {}, nullptr, &execution_providers);
+}
+
+TEST(ReductionOpTest, ReduceSum_CudaEmptyTensor_MultiDim) {
+  // Reduce axis 1 of shape {2, 0, 3} → shape {2, 3} with all zeros.
+  OpTester test("ReduceSum", 13);
+  test.AddAttribute("keepdims", int64_t(0));
+  test.AddInput<float>("data", {2, 0, 3}, {});
+  test.AddInput<int64_t>("axes", {1}, {1});
+  test.AddOutput<float>("reduced", {2, 3}, {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f});
+  std::vector<std::unique_ptr<IExecutionProvider>> execution_providers;
+  execution_providers.push_back(DefaultCudaExecutionProvider());
+  test.Run(OpTester::ExpectResult::kExpectSuccess, "", {}, nullptr, &execution_providers);
+}
+#endif  // USE_CUDA
+
 }  // namespace test
 }  // namespace onnxruntime
